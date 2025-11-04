@@ -9,6 +9,9 @@ from torch.utils.data import DataLoader
 from g2p_en import G2p
 from pypinyin import pinyin, Style
 
+# --- Import Epitran for Hindi IPA conversion ---
+from epitran import Epitran
+
 from utils.model import get_model, get_vocoder
 from utils.tools import to_device, synth_samples
 from dataset import TextDataset
@@ -84,6 +87,119 @@ def preprocess_mandarin(text, preprocess_config):
     return np.array(sequence)
 
 
+def preprocess_hindi(text, preprocess_config):
+    """
+    Preprocess Hindi text to phoneme sequence using Epitran for IPA conversion.
+    
+    Args:
+        text: Input Hindi text string in Devanagari script
+        preprocess_config: Configuration dictionary with lexicon path and text cleaners
+    
+    Returns:
+        numpy array of phoneme sequence indices
+    """
+    # Clean the input text
+    text = text.rstrip(punctuation)
+    
+    # Optional: Load lexicon for common words if available
+    lexicon = None
+    if "lexicon_path" in preprocess_config.get("path", {}):
+        try:
+            lexicon = read_lexicon(preprocess_config["path"]["lexicon_path"])
+            print(f"Loaded lexicon with {len(lexicon)} entries")
+        except (FileNotFoundError, KeyError):
+            print("Warning: Lexicon not found, using Epitran for all words")
+            lexicon = None
+    
+    # Initialize Epitran for Hindi (Devanagari script to IPA)
+    epi = Epitran('hin-Deva')
+    
+    phones = []
+    
+    # Split text into words and punctuation
+    words = re.split(r"([,;.\-\?\!\s+])", text)
+    
+    for word in words:
+        word = word.strip()
+        
+        if not word:
+            continue
+        
+        # Check if it's punctuation or whitespace
+        if re.match(r'^[,;.\-\?\!\s]+$', word):
+            phones.append("sp")  # Use silence/space phone for punctuation
+            continue
+        
+        # Check lexicon first (if available)
+        if lexicon and word.lower() in lexicon:
+            phones.extend(lexicon[word.lower()])
+            print(f"Using lexicon for: {word}")
+        else:
+            # Use Epitran for IPA conversion
+            try:
+                ipa_str = epi.transliterate(word)
+                
+                # Handle case where Epitran returns empty or invalid output
+                if not ipa_str or len(ipa_str) == 0:
+                    print(f"Warning: Epitran returned empty IPA for '{word}', using 'sp'")
+                    phones.append("sp")
+                else:
+                    # Split IPA string into individual phonemes
+                    # Epitran returns a string, we need to parse it into phonemes
+                    for char in ipa_str:
+                        char_clean = char.strip()
+                        if char_clean and char_clean != ' ':
+                            phones.append(char_clean)
+                    print(f"Epitran for '{word}': {ipa_str} -> {[c for c in ipa_str if c.strip()]}")
+                        
+            except Exception as e:
+                print(f"Warning: Epitran failed for word '{word}': {e}. Using 'sp'")
+                phones.append("sp")
+    
+    # Format for the sequence processor - add braces and join with spaces
+    phones_str = "{" + " ".join(phones) + "}"
+    
+    # Clean up multiple consecutive spaces
+    phones_str = re.sub(r'\s+', ' ', phones_str)
+    
+    print("=" * 60)
+    print("Raw Text Sequence: {}".format(text))
+    print("Phoneme Sequence: {}".format(phones_str))
+    print(f"Number of phonemes: {len(phones)}")
+    print("=" * 60)
+    
+    # Convert to sequence indices
+    try:
+        sequence = np.array(
+            text_to_sequence(
+                phones_str, 
+                preprocess_config["preprocessing"]["text"]["text_cleaners"]
+            )
+        )
+    except Exception as e:
+        print(f"Error in text_to_sequence: {e}")
+        print(f"Phonemes list: {phones}")
+        raise
+    
+    # Check for zero-length sequence
+    if len(sequence) == 0:
+        error_msg = (
+            f"Phonemization failed: Sequence length is zero.\n"
+            f"Input text: {text}\n"
+            f"Phonemes generated: {phones}\n"
+            f"Phoneme string: {phones_str}\n"
+            f"This usually means the IPA phonemes don't match your model's vocabulary.\n"
+            f"Check your 'symbols' list in the preprocessing config.\n"
+            f"Make sure all IPA symbols from Epitran are included in your vocabulary."
+        )
+        raise ValueError(error_msg)
+    
+    print(f"Sequence length: {len(sequence)}")
+    print(f"Sequence: {sequence}")
+    
+    return np.array(sequence)
+
+
 def synthesize(model, step, configs, vocoder, batchs, control_values):
     preprocess_config, model_config, train_config = configs
     pitch_control, energy_control, duration_control = control_values
@@ -133,8 +249,8 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--speaker_id",
-        type=int,
-        default=0,
+        type=str,  # Changed type to str to accommodate speaker names like "Rohit"
+        default="0",
         help="speaker ID for multi-speaker synthesis, for single-sentence mode only",
     )
     parser.add_argument(
@@ -168,6 +284,7 @@ if __name__ == "__main__":
         default=1.0,
         help="control the speed of the whole utterance, larger value for slower speaking rate",
     )
+    
     args = parser.parse_args()
 
     # Check source texts
@@ -188,7 +305,7 @@ if __name__ == "__main__":
     model = get_model(args, configs, device, train=False)
 
     # Load vocoder
-    vocoder = get_vocoder(model_config, device)
+    vocoder = get_vocoder(model_config, device) 
 
     # Preprocess texts
     if args.mode == "batch":
@@ -201,11 +318,30 @@ if __name__ == "__main__":
         )
     if args.mode == "single":
         ids = raw_texts = [args.text[:100]]
-        speakers = np.array([args.speaker_id])
-        if preprocess_config["preprocessing"]["text"]["language"] == "en":
+        
+        # Convert speaker_id to integer
+        try:
+            speaker_id_int = int(args.speaker_id)
+        except ValueError:
+            # If speaker_id is a name, you need a mapping from name to ID
+            # For now, default to 0
+            print(f"Warning: speaker_id '{args.speaker_id}' is not an integer, using 0")
+            speaker_id_int = 0
+        
+        speakers = np.array([speaker_id_int]) 
+        
+        language = preprocess_config["preprocessing"]["text"]["language"]
+        
+        # Logic to call appropriate preprocessing based on language
+        if language == "en":
             texts = np.array([preprocess_english(args.text, preprocess_config)])
-        elif preprocess_config["preprocessing"]["text"]["language"] == "zh":
+        elif language == "zh":
             texts = np.array([preprocess_mandarin(args.text, preprocess_config)])
+        elif language == "hi": 
+            texts = np.array([preprocess_hindi(args.text, preprocess_config)])
+        else:
+            raise ValueError(f"Unsupported language: {language}. Must be 'en', 'zh', or 'hi'.")
+
         text_lens = np.array([len(texts[0])])
         batchs = [(ids, raw_texts, speakers, texts, text_lens, max(text_lens))]
 

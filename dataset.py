@@ -82,7 +82,7 @@ class Dataset(Dataset):
             text = []
             raw_text = []
             for line in f.readlines():
-                n, s, t, r = line.strip("\n").split("|")
+                n, s, t, r = line.strip("\n").split("|", 3)
                 name.append(n)
                 speaker.append(s)
                 text.append(t)
@@ -179,7 +179,7 @@ class TextDataset(Dataset):
             text = []
             raw_text = []
             for line in f.readlines():
-                n, s, t, r = line.strip("\n").split("|")
+                n, s, t, r = line.strip("\n").split("|", 3)
                 name.append(n)
                 speaker.append(s)
                 text.append(t)

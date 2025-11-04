@@ -1,0 +1,32 @@
+dataset: "Vaani"
+
+path:
+  corpus_path: "data/Vaani/"
+  lexicon_path: "lexicon/hindi_lexicon.txt"
+  raw_path: "data/Vaani"
+  preprocessed_path: "preprocessed_data/Vaani"
+  textgrid_path: "preprocessed_data/Vaani/TextGrid"
+
+preprocessing:
+  val_size: 512
+  text:
+    text_cleaners: ["basic_cleaners"]
+    language: "hi"
+  audio:
+    sampling_rate: 22050
+    max_wav_value: 32768.0
+  stft:
+    filter_length: 1024
+    hop_length: 256
+    # hop_length: 160
+    win_length: 1024
+  mel:
+    n_mel_channels: 80
+    mel_fmin: 0
+    mel_fmax: 8000 # please set to 8000 for HiFi-GAN vocoder, set to null for MelGAN vocoder
+  pitch:
+    feature: "phoneme_level" # support 'phoneme_level' or 'frame_level'
+    normalization: True
+  energy:
+    feature: "phoneme_level" # support 'phoneme_level' or 'frame_level'
+    normalization: True

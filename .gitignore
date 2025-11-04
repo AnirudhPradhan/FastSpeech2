@@ -116,3 +116,10 @@ output/
 *.npy
 TextGrid/
 hifigan/*.pth.tar
+
+myenv
+preprocessed_data/Vaani_old
+preprocessed_data/Vaani/TextGrid
+
+data/
+*.backup

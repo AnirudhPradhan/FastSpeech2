@@ -3,19 +3,80 @@
 """
 Defines the set of symbols used in text input to the model.
 
-The default is a set of ASCII characters that works well for English or text that has been run through Unidecode. For other data, you can modify _characters. See TRAINING_DATA.md for details. """
+Updated to support:
+- English (ARPAbet)
+- Mandarin (Pinyin)
+- Hindi (IPA from Epitran)
+"""
 
 from text import cmudict, pinyin
 
 _pad = "_"
 _punctuation = "!'(),.:;? "
 _special = "-"
-_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-_silences = ["@sp", "@spn", "@sil"]
+# Assuming the default English letters are intended for compatibility
+_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" 
 
-# Prepend "@" to ARPAbet symbols to ensure uniqueness (some are the same as uppercase letters):
+# Defining silences based on symbols found in your list and common TTS practice
+_silences = ["spn", "sp", "sil", "@sp", "@spn", "@sil"] # Includes non-prefixed and prefixed versions
+
+# Prepend "@" to ARPAbet symbols to ensure uniqueness
 _arpabet = ["@" + s for s in cmudict.valid_symbols]
 _pinyin = ["@" + s for s in pinyin.valid_symbols]
+
+# IPA symbols (Based on the complete list you provided)
+# Note: Any single letter from your list (like 'a', 'b', etc.) is assumed to be covered by _letters.
+
+# Single character IPA symbols:
+_ipa_single = list("æçðəɛɡɣɪɲɳŋɔɹɾʂʃʈʊʌʎʒʔɒɑɚɜθχ")
+
+# Multi-character IPA symbols (long vowels, diphthongs, aspirated consonants, and diacritics):
+_ipa_multi = [
+    # Vowels/Diphthongs
+    "aː", "aɪ", "aʊ",
+    "eː",
+    "iː",
+    "oː",
+    "uː",
+    "əʊ",
+    "ɔɪ",
+    "ɑː",
+    "hə", 
+    
+    # Consonants with diacritics/Affricates
+    "b̤",
+    "b̤̤", 
+    "b̤̤̤", 
+    "d̪",
+    "d͡ʒ",
+    "d̤͡ʒ",
+    "d͡ʒ̤",
+    "d̤",
+    "d̤̤", 
+    "kʰ",
+    "pʰ",
+    "ɾ̤",
+    "t̪",
+    "tʰ",
+    "t͡ʃ",
+    "t͡ʃʰ",
+    "ɡ̤",
+    
+    # Nasalization/Other
+    "̃",
+    "ã",
+    "ẽ",
+    "õ",
+    "ũ",
+    "ə̃", 
+    
+    # Syllabic Consonants (vocalic)
+    "m̩",
+    "n̩",
+    "ŋ̩",
+    "l̩",
+    "r̩",
+]
 
 # Export all symbols:
 symbols = (
@@ -26,4 +87,6 @@ symbols = (
     + _arpabet
     + _pinyin
     + _silences
+    + _ipa_single
+    + _ipa_multi
 )

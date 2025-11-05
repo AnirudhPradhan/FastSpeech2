@@ -5,7 +5,7 @@ path:
   log_path: "output/log/Vaani" 
   result_path: "output/result/Vaani" 
 optimizer:
-  batch_size: 16   
+  batch_size: 8
   betas: [0.9, 0.98]
   eps: 0.000000001
   weight_decay: 0.0

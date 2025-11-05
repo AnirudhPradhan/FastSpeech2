@@ -89,15 +89,10 @@ def preprocess_mandarin(text, preprocess_config):
 
 def preprocess_hindi(text, preprocess_config):
     """
-    Preprocess Hindi text to phoneme sequence using Epitran for IPA conversion.
-    
-    Args:
-        text: Input Hindi text string in Devanagari script
-        preprocess_config: Configuration dictionary with lexicon path and text cleaners
-    
-    Returns:
-        numpy array of phoneme sequence indices
+    Preprocess Hindi text to phoneme sequence using Epitran for IPA conversion,
+    with custom tokenization to handle multi-character IPA symbols correctly.
     """
+    
     # Clean the input text
     text = text.rstrip(punctuation)
     
@@ -111,26 +106,46 @@ def preprocess_hindi(text, preprocess_config):
             print("Warning: Lexicon not found, using Epitran for all words")
             lexicon = None
     
-    # Initialize Epitran for Hindi (Devanagari script to IPA)
+    # Initialize Epitran
     epi = Epitran('hin-Deva')
-    
     phones = []
     
     # Split text into words and punctuation
     words = re.split(r"([,;.\-\?\!\s+])", text)
     
+    # --- IMPORTANT FIX: Defining multi-character symbols for re-tokenization ---
+    # We define all known complex IPA strings that Epitran might output.
+    multi_char_ipa_symbols = [
+        "aː", "iː", "uː", "eː", "oː",  # Long vowels
+        "aɪ", "aʊ", "eː", "iː", "oː", "uː", "əʊ", "ɔɪ", "ɑː", # Multi-vowels/Diphthongs
+        "t͡ʃ", "d͡ʒ",                  # Affricates
+        "kʰ", "pʰ", "tʰ", "t͡ʃʰ",     # Aspirated
+        "ɾ̤", "d̪", "d͡ʒ̤", "d̤", "ɡ̤",  # Other complex
+        "hə", "ə̃", "m̩", "n̩", "ŋ̩", "l̩", "r̩", # Syllabics/Nasalized
+        "b̤", "b̤̤", "b̤̤̤", "d̤̤",       # Multi-diacritic
+        "d̤͡ʒ", # The specific affricate with breathy voice that caused warnings
+    ]
+    
+    # Create the regex pattern, prioritizing longer matches (e.g., 't͡ʃ' before 't')
+    multi_char_pattern = "|".join(sorted(multi_char_ipa_symbols, key=len, reverse=True))
+    single_char_pattern = r'(\S)' # Match any single non-whitespace character that wasn't matched above
+
+    # The final pattern splits the string by matching either the complex symbol or a single character
+    # This prevents fragmentation of tokens like 'kʰ' into 'k' and 'ʰ'.
+    ipa_splitter = re.compile(f'({multi_char_pattern}|{single_char_pattern})')
+    # -----------------------------------------------------------------------------------
+
     for word in words:
         word = word.strip()
         
         if not word:
             continue
         
-        # Check if it's punctuation or whitespace
         if re.match(r'^[,;.\-\?\!\s]+$', word):
-            phones.append("sp")  # Use silence/space phone for punctuation
+            phones.append("sp") 
             continue
         
-        # Check lexicon first (if available)
+        # Check lexicon first 
         if lexicon and word.lower() in lexicon:
             phones.extend(lexicon[word.lower()])
             print(f"Using lexicon for: {word}")
@@ -139,18 +154,18 @@ def preprocess_hindi(text, preprocess_config):
             try:
                 ipa_str = epi.transliterate(word)
                 
-                # Handle case where Epitran returns empty or invalid output
                 if not ipa_str or len(ipa_str) == 0:
                     print(f"Warning: Epitran returned empty IPA for '{word}', using 'sp'")
                     phones.append("sp")
                 else:
-                    # Split IPA string into individual phonemes
-                    # Epitran returns a string, we need to parse it into phonemes
-                    for char in ipa_str:
-                        char_clean = char.strip()
-                        if char_clean and char_clean != ' ':
-                            phones.append(char_clean)
-                    print(f"Epitran for '{word}': {ipa_str} -> {[c for c in ipa_str if c.strip()]}")
+                    # FIX: Tokenize the Epitran output using the complex regex pattern
+                    ipa_tokens = [
+                        token for token in ipa_splitter.split(ipa_str) 
+                        if token and token.strip() and token != ' '
+                    ]
+                    
+                    phones.extend(ipa_tokens)
+                    print(f"Epitran for '{word}': {ipa_str} -> {ipa_tokens}")
                         
             except Exception as e:
                 print(f"Warning: Epitran failed for word '{word}': {e}. Using 'sp'")
@@ -190,7 +205,6 @@ def preprocess_hindi(text, preprocess_config):
             f"Phoneme string: {phones_str}\n"
             f"This usually means the IPA phonemes don't match your model's vocabulary.\n"
             f"Check your 'symbols' list in the preprocessing config.\n"
-            f"Make sure all IPA symbols from Epitran are included in your vocabulary."
         )
         raise ValueError(error_msg)
     
@@ -249,7 +263,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--speaker_id",
-        type=str,  # Changed type to str to accommodate speaker names like "Rohit"
+        type=str,  # Kept as str to be flexible if you use names, but convert to int below
         default="0",
         help="speaker ID for multi-speaker synthesis, for single-sentence mode only",
     )

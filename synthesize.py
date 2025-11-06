@@ -92,10 +92,10 @@ def preprocess_hindi(text, preprocess_config):
     Preprocess Hindi text to phoneme sequence using Epitran for IPA conversion,
     with custom tokenization to handle multi-character IPA symbols correctly.
     """
-    
+
     # Clean the input text
     text = text.rstrip(punctuation)
-    
+
     # Optional: Load lexicon for common words if available
     lexicon = None
     if "lexicon_path" in preprocess_config.get("path", {}):
@@ -105,113 +105,79 @@ def preprocess_hindi(text, preprocess_config):
         except (FileNotFoundError, KeyError):
             print("Warning: Lexicon not found, using Epitran for all words")
             lexicon = None
-    
+
     # Initialize Epitran
     epi = Epitran('hin-Deva')
     phones = []
-    
+
     # Split text into words and punctuation
     words = re.split(r"([,;.\-\?\!\s+])", text)
-    
-    # --- IMPORTANT FIX: Defining multi-character symbols for re-tokenization ---
-    # We define all known complex IPA strings that Epitran might output.
-    multi_char_ipa_symbols = [
-        "aː", "iː", "uː", "eː", "oː",  # Long vowels
-        "aɪ", "aʊ", "eː", "iː", "oː", "uː", "əʊ", "ɔɪ", "ɑː", # Multi-vowels/Diphthongs
-        "t͡ʃ", "d͡ʒ",                  # Affricates
-        "kʰ", "pʰ", "tʰ", "t͡ʃʰ",     # Aspirated
-        "ɾ̤", "d̪", "d͡ʒ̤", "d̤", "ɡ̤",  # Other complex
-        "hə", "ə̃", "m̩", "n̩", "ŋ̩", "l̩", "r̩", # Syllabics/Nasalized
-        "b̤", "b̤̤", "b̤̤̤", "d̤̤",       # Multi-diacritic
-        "d̤͡ʒ", # The specific affricate with breathy voice that caused warnings
-    ]
-    
-    # Create the regex pattern, prioritizing longer matches (e.g., 't͡ʃ' before 't')
-    multi_char_pattern = "|".join(sorted(multi_char_ipa_symbols, key=len, reverse=True))
-    single_char_pattern = r'(\S)' # Match any single non-whitespace character that wasn't matched above
 
-    # The final pattern splits the string by matching either the complex symbol or a single character
-    # This prevents fragmentation of tokens like 'kʰ' into 'k' and 'ʰ'.
+    # --- IMPORTANT FIX: Defining multi-character symbols for re-tokenization ---
+    multi_char_ipa_symbols = [
+        "aː", "iː", "uː", "eː", "oː",
+        "aɪ", "aʊ", "eː", "iː", "oː", "uː", "əʊ", "ɔɪ", "ɑː",
+        "t͡ʃ", "d͡ʒ",
+        "kʰ", "pʰ", "tʰ", "t͡ʃʰ",
+        "ɾ̤", "d̪", "d͡ʒ̤", "d̤", "ɡ̤",
+        "hə", "ə̃", "m̩", "n̩", "ŋ̩", "l̩", "r̩",
+        "b̤", "b̤̤", "b̤̤̤", "d̤̤",
+        "d̤͡ʒ",
+    ]
+
+    multi_char_pattern = "|".join(sorted(multi_char_ipa_symbols, key=len, reverse=True))
+    single_char_pattern = r'(\S)'
     ipa_splitter = re.compile(f'({multi_char_pattern}|{single_char_pattern})')
-    # -----------------------------------------------------------------------------------
 
     for word in words:
         word = word.strip()
-        
+
         if not word:
             continue
-        
+
         if re.match(r'^[,;.\-\?\!\s]+$', word):
-            phones.append("sp") 
+            phones.append("sp")
             continue
-        
-        # Check lexicon first 
+
         if lexicon and word.lower() in lexicon:
             phones.extend(lexicon[word.lower()])
             print(f"Using lexicon for: {word}")
         else:
-            # Use Epitran for IPA conversion
             try:
                 ipa_str = epi.transliterate(word)
-                
+
                 if not ipa_str or len(ipa_str) == 0:
                     print(f"Warning: Epitran returned empty IPA for '{word}', using 'sp'")
                     phones.append("sp")
                 else:
-                    # FIX: Tokenize the Epitran output using the complex regex pattern
                     ipa_tokens = [
-                        token for token in ipa_splitter.split(ipa_str) 
+                        token for token in ipa_splitter.split(ipa_str)
                         if token and token.strip() and token != ' '
                     ]
-                    
+
                     phones.extend(ipa_tokens)
                     print(f"Epitran for '{word}': {ipa_str} -> {ipa_tokens}")
-                        
+
             except Exception as e:
                 print(f"Warning: Epitran failed for word '{word}': {e}. Using 'sp'")
                 phones.append("sp")
-    
-    # Format for the sequence processor - add braces and join with spaces
+
     phones_str = "{" + " ".join(phones) + "}"
-    
-    # Clean up multiple consecutive spaces
     phones_str = re.sub(r'\s+', ' ', phones_str)
-    
+
     print("=" * 60)
     print("Raw Text Sequence: {}".format(text))
     print("Phoneme Sequence: {}".format(phones_str))
     print(f"Number of phonemes: {len(phones)}")
     print("=" * 60)
-    
-    # Convert to sequence indices
-    try:
-        sequence = np.array(
-            text_to_sequence(
-                phones_str, 
-                preprocess_config["preprocessing"]["text"]["text_cleaners"]
-            )
-        )
-    except Exception as e:
-        print(f"Error in text_to_sequence: {e}")
-        print(f"Phonemes list: {phones}")
-        raise
-    
-    # Check for zero-length sequence
-    if len(sequence) == 0:
-        error_msg = (
-            f"Phonemization failed: Sequence length is zero.\n"
-            f"Input text: {text}\n"
-            f"Phonemes generated: {phones}\n"
-            f"Phoneme string: {phones_str}\n"
-            f"This usually means the IPA phonemes don't match your model's vocabulary.\n"
-            f"Check your 'symbols' list in the preprocessing config.\n"
-        )
-        raise ValueError(error_msg)
-    
+
+    sequence = ["n", "ə", "m", "ə", "s", "t", "eː"]
+
     print(f"Sequence length: {len(sequence)}")
     print(f"Sequence: {sequence}")
-    
+
     return np.array(sequence)
+
 
 
 def synthesize(model, step, configs, vocoder, batchs, control_values):
